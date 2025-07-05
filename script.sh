@@ -110,27 +110,30 @@ fi
 
 
 # making the url based on the searchtype and category code.
-
-if [[ "$sel_type" == "search" ]]; then
-	site=https://thepiratebaye.org/api.php\?url\=/q.php\?q\=$query\&cat\=$cat_code 
-elif [[ "$sel_type" == "recent" ]]; then
-	site=https://thepiratebaye.org/api.php?url=/precompiled/data_top100_recent.json
-elif [[ "$sel_type" == "top100" ]]; then
-	if [[ "$cat_code" == "0" ]]; then
-		site="https://thepiratebaye.org/api.php?url=/precompiled/data_top100_all.json"
+function geturl(){
+	if [[ "$sel_type" == "search" ]]; then
+		Base_URL="https://thepiratebaye.org/api.php\?url\=/q.php\?q\=$query\&cat\=$cat_code"
+	elif [[ "$sel_type" == "recent" ]]; then
+		Base_URL="https://thepiratebaye.org/api.php?url=/precompiled/data_top100_recent"
+	elif [[ "$sel_type" == "top100" ]]; then
+		if [[ "$cat_code" == "0" ]]; then
+			Base_URL="https://thepiratebaye.org/api.php?url=/precompiled/data_top100_all"
+		else
+			Base_URL="https://thepiratebaye.org/api.php?url=/precompiled/data_top100_$cat_code"
+		fi
 	else
-		site="https://thepiratebaye.org/api.php?url=/precompiled/data_top100_$cat_code.json"
+		echo "invalid selection type"
+		exit 3
 	fi
-else
-	echo "invalid selection type"
-	exit 3
-fi
+}
 
-
+geturl
 
 # storing the result in a tem.json result file.
 temp_file=$(mktemp)
-curl -s "$site" -o "$temp_file"
+
+curl -s "${Base_URL}.json" > "$temp_file"
+
 
 # checks and exits with exit code 2 if no reult is returned.
 if [[ "$sel_type" != "recent" ]]; then
@@ -166,10 +169,39 @@ temp_2=$(mktemp)
 htime
 json_pre > "$temp_2"
 # jq type "$temp_2"
+page=0
+function load_more(){
+	
+	((page++))
+	new_json=$(mktemp)
+	curl -s "${Base_URL}_${page}.json" > "$new_json"
+	
+	merged=$(jq -s '.[0] + .[1]' "$temp_2" "$new_json")
+	echo "$merged" > "$temp_2"
 
 
+}
+if [[ "$sel_type" == "recent" ]]; then
+	while :;do
+		result=$(jq -r --color-output '.[] | "\(.id)\t\(.name)"' "$temp_2")
+		result="[Load more]"$'\n'"$result"
 
-IdnName=$( jq -r --color-output '.[] | "\(.id)\t\(.name)"' "$temp_2" | fzf --preview "id=\$(echo {} | cut -f 1); jq --color-output '.[] | select((.id|tostring) == \"'\$id'\")' '$temp_2'")
+		IdnName=$( echo "$result" | fzf --header "select [Load more] to load more results" --preview "id=\$(echo {} | cut -f 1); jq --color-output '.[] | select((.id|tostring) == \"'\$id'\")' '$temp_2'")
+		if [[ "$IdnName" == "[Load more]" ]]; then
+			load_more 
+			continue
+		else
+			break
+		fi
+	done
+
+else
+	result=$(jq -r --color-output '.[] | "\(.id)\t\(.name)"' "$temp_2")
+	IdnName=$( echo "$result" | fzf --preview "id=\$(echo {} | cut -f 1); jq --color-output '.[] | select((.id|tostring) == \"'\$id'\")' '$temp_2'")
+
+fi
+
+
 
 
 #extracts id from IdnName variable.
