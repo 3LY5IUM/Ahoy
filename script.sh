@@ -101,6 +101,9 @@ function cat_menu(){
 # calling the function to select the category.
 if [[ "$sel_type" != "recent" ]]; then
 	cat_code=$(cat_menu)
+fi
+
+if [[ "$sel_type" == "search" ]]; then
 	# aksing the user for the search query.
 	read -p "search on piratebay: "  query
 fi
