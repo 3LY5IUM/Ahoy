@@ -1,6 +1,16 @@
 #! /bin/bash
 
 
+# function to check if the site is reachable.
+
+function reachable(){
+	if ping -q -o thepiratebaye.org > /dev/null 2>&1; then
+		echo 0
+	else 
+		echo 1
+	fi
+}
+
 # function to make the Epoch time in human readable format and then change the json values..
 function htime(){
 	declare -a new_dates
@@ -19,6 +29,7 @@ done | jq -s '.' > "$tmpfile" && mv "$tmpfile" "$temp_file"
 
 }
 
+# function that displays the different searchtype
 function menu(){
 
 	declare -a searchtype=("search" "top100" "recent")
@@ -26,12 +37,7 @@ function menu(){
 	echo ${searchtype[@]} | tr ' ' '\n' |  fzf
 }
 
-
-sel_type=$(menu)
-
-
-
-# fzf menu to select the catogary and return the catogary code.
+# fzf function to select the catogary and return the catogary code.
 function cat_menu(){
 	declare -A cats=(
 		["All"]="0"
@@ -98,21 +104,11 @@ function cat_menu(){
 	echo $code
 
 }
-# calling the function to select the category.
-if [[ "$sel_type" != "recent" ]]; then
-	cat_code=$(cat_menu)
-fi
-
-if [[ "$sel_type" == "search" ]]; then
-	# aksing the user for the search query.
-	read -p "search on piratebay: "  query
-fi
-
 
 # making the url based on the searchtype and category code.
 function geturl(){
 	if [[ "$sel_type" == "search" ]]; then
-		Base_URL="https://thepiratebaye.org/api.php\?url\=/q.php\?q\=$query\&cat\=$cat_code"
+		Base_URL="https://thepiratebaye.org/api.php?url=/q.php?q=$query&cat=$cat_code"
 	elif [[ "$sel_type" == "recent" ]]; then
 		Base_URL="https://thepiratebaye.org/api.php?url=/precompiled/data_top100_recent"
 	elif [[ "$sel_type" == "top100" ]]; then
@@ -123,31 +119,9 @@ function geturl(){
 		fi
 	else
 		echo "invalid selection type"
-		exit 3
+		exit 5
 	fi
 }
-
-geturl
-
-# storing the result in a tem.json result file.
-temp_file=$(mktemp)
-
-curl -s "${Base_URL}.json" > "$temp_file"
-
-
-# checks and exits with exit code 2 if no reult is returned.
-if [[ "$sel_type" != "recent" ]]; then
-	if [[ $(jq -r '.[] | .id' "$temp_file") == "0" ]]; then
-		echo "No results returned."
-		exit 2
-	fi
-fi
-
-
-
-#getting details
-# -m is for multi select
-
 
 # functino to change the categroy codes in json to category names.
 function json_pre(){
@@ -164,29 +138,74 @@ end ' "$temp_file"
 }
 
 
-temp_2=$(mktemp)
-# jq type "$temp_file"
+if [[ $(reachable) -eq 1 ]]; then
+	echo "Site not reachable"
+	exit 3
+fi
+
+sel_type=$(menu)
+
+# calling the function to select the category.
+if [[ "$sel_type" != "recent" ]]; then
+	cat_code=$(cat_menu)
+fi
+
+# aksing the user for the search query.
+if [[ "$sel_type" == "search" ]]; then
+	read -p "search on piratebay: "  query
+	query=$(jq -rn --arg x "$query" '$x|@uri')
+fi
+
+# calling the function to set Base_URL.
+geturl
+
+# storing the result in a tem.json result file.
+temp_file=$(mktemp)
+curl -s "${Base_URL}.json" > "$temp_file"
+
+
+# checks and exits with exit code 2 if no reult is returned.
+# if [[ "$sel_type" != "recent" ]]; then
+	# if [[ $(jq -r '.[] | .id' "$temp_file") == "0" ]]; then
+		# echo "No results found for your query."
+		# exit 2
+	# fi
+# elif [[ -s "$temp_file" ]]; then
+	# echo "No response from the server."
+	# exit 3
+# fi
+
+
+
+
+
+
+temp=$(mktemp)
 htime
-json_pre > "$temp_2"
-# jq type "$temp_2"
+json_pre > "$temp"
+mv "$temp" "$temp_file"
+
+
 page=0
 function load_more(){
-	
+
 	((page++))
 	new_json=$(mktemp)
 	curl -s "${Base_URL}_${page}.json" > "$new_json"
-	
-	merged=$(jq -s '.[0] + .[1]' "$temp_2" "$new_json")
-	echo "$merged" > "$temp_2"
+
+	merged=$(jq -s '.[0] + .[1]' "$temp_file" "$new_json")
+	echo "$merged" > "$temp_file"
 
 
 }
+
+
 if [[ "$sel_type" == "recent" ]]; then
 	while :;do
-		result=$(jq -r --color-output '.[] | "\(.id)\t\(.name)"' "$temp_2")
+		result=$(jq -r --color-output '.[] | "\(.id)\t\(.name)"' "$temp_file")
 		result="[Load more]"$'\n'"$result"
 
-		IdnName=$( echo "$result" | fzf --header "select [Load more] to load more results" --preview "id=\$(echo {} | cut -f 1); jq --color-output '.[] | select((.id|tostring) == \"'\$id'\")' '$temp_2'")
+		IdnName=$( echo "$result" | fzf --header "select [Load more] to load more results" --preview "id=\$(echo {} | cut -f 1); jq --color-output '.[] | select((.id|tostring) == \"'\$id'\")' '$temp_file'")
 		if [[ "$IdnName" == "[Load more]" ]]; then
 			load_more 
 			continue
@@ -196,8 +215,8 @@ if [[ "$sel_type" == "recent" ]]; then
 	done
 
 else
-	result=$(jq -r --color-output '.[] | "\(.id)\t\(.name)"' "$temp_2")
-	IdnName=$( echo "$result" | fzf --preview "id=\$(echo {} | cut -f 1); jq --color-output '.[] | select((.id|tostring) == \"'\$id'\")' '$temp_2'")
+	result=$(jq -r --color-output '.[] | "\(.id)\t\(.name)"' "$temp_file")
+	IdnName=$( echo "$result" | fzf --preview "id=\$(echo {} | cut -f 1); jq --color-output '.[] | select((.id|tostring) == \"'\$id'\")' '$temp_file'")
 
 fi
 
@@ -207,7 +226,7 @@ fi
 #extracts id from IdnName variable.
 # id=$(echo $IdnName | cut -d " " -f 1)
 # gets the json object that has the matching selected id.
-# selected_json=$(jq ".[] | select(.id ==  \"$id\")"  "$temp_2")
+# selected_json=$(jq ".[] | select(.id ==  \"$id\")"  "$temp_file")
 
 #anything can be now extracted from the selected_json variable.. like info_hash.
 # info_hash=$(echo $selected_json | jq -r .info_hash)
