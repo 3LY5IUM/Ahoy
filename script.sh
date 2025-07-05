@@ -11,8 +11,7 @@ function htime(){
 
 	tmpfile=$(mktemp)
 
-	i=0
-	jq -c '.[]' "$temp_file" | while read -r obj; do
+	i=0 jq -c '.[]' "$temp_file" | while read -r obj; do
 	new_date="${new_dates[$i]}"
 	echo "$obj" | jq --arg date "$new_date" '.added = $date'
 	((i++))
@@ -20,15 +19,29 @@ done | jq -s '.' > "$tmpfile" && mv "$tmpfile" "$temp_file"
 
 }
 
+function menu(){
+
+	declare -a searchtype=("search" "top100" "recent")
+
+	echo ${searchtype[@]} | tr ' ' '\n' |  fzf
+}
+
+
+sel_type=$(menu)
+
+
+
 # fzf menu to select the catogary and return the catogary code.
 function cat_menu(){
 	declare -A cats=(
 		["All"]="0"
+		["Audio"]="100"
 		["Audio_Music"]="101"
 		["Audio_Audio_books"]="102"
 		["Audio_Sound_clips"]="103"
 		["Audio_FLAC"]="104"
 		["Audio_Other"]="199"
+		["Video"]="200"
 		["Video_Movies"]="201"
 		["Video_Movies_DVDR"]="202"
 		["Video_Music_videos"]="203"
@@ -42,6 +55,7 @@ function cat_menu(){
 		["Video_UHD_4k_Movies"]="211"
 		["Video_UHD_4k_TV_shows"]="212"
 		["Video_Other"]="299"
+		["Application"]="300"
 		["Application_Windows"]="301"
 		["Application_Mac"]="302"
 		["Application_UNIX"]="303"
@@ -49,6 +63,7 @@ function cat_menu(){
 		["Application_IOS"]="305"
 		["Application_Android"]="306"
 		["Application_Other_OS"]="399"
+		["Games"]="400"
 		["Games_PC"]="401"
 		["Games_Mac"]="402"
 		["Games_PSx"]="403"
@@ -56,9 +71,9 @@ function cat_menu(){
 		["Games_Wii"]="405"
 		["Games_Handheld"]="406"
 		["Games_IOS"]="407"
-		["Games_Androi"]="408"
-		["Games_Othe"]="499"
-		["Porn_Movies"]="500"
+		["Games_Android"]="408"
+		["Games_Other"]="499"
+		["Porn"]="500"
 		["Porn_Movies"]="501"
 		["Porn_DVDR"]="502"
 		["Porn_Pictures"]="503"
@@ -67,6 +82,7 @@ function cat_menu(){
 		["Porn_Movie_clips"]="506"
 		["Porn_UHD_4k_Movies"]="507"
 		["Porn_Other"]="599"
+		["Other"]="600"
 		["Other_E-books"]="601"
 		["Other_Comics"]="602"
 		["Other_Pictures"]="603"
@@ -83,21 +99,42 @@ function cat_menu(){
 
 }
 # calling the function to select the category.
-cat_code=$(cat_menu)
+if [[ "$sel_type" != "recent" ]]; then
+	cat_code=$(cat_menu)
+	# aksing the user for the search query.
+	read -p "search on piratebay: "  query
+fi
 
-# aksing the user for the search query.
-read -p "search on piratebay: "  query
-# making the url based on the search and category code.
-site=https://thepiratebaye.org/api.php\?url\=/q.php\?q\=$query\&cat\=$cat_code 
+
+# making the url based on the searchtype and category code.
+
+if [[ "$sel_type" == "search" ]]; then
+	site=https://thepiratebaye.org/api.php\?url\=/q.php\?q\=$query\&cat\=$cat_code 
+elif [[ "$sel_type" == "recent" ]]; then
+	site=https://thepiratebaye.org/api.php?url=/precompiled/data_top100_recent.json
+elif [[ "$sel_type" == "top100" ]]; then
+	if [[ "$cat_code" == "0" ]]; then
+		site="https://thepiratebaye.org/api.php?url=/precompiled/data_top100_all.json"
+	else
+		site="https://thepiratebaye.org/api.php?url=/precompiled/data_top100_$cat_code.json"
+	fi
+else
+	echo "invalid selection type"
+	exit 3
+fi
+
+
 
 # storing the result in a tem.json result file.
 temp_file=$(mktemp)
-curl -s $site -o "$temp_file"
+curl -s "$site" -o "$temp_file"
 
 # checks and exits with exit code 2 if no reult is returned.
-if [[ $(jq -r '.[] | .id' "$temp_file") -eq "0" ]]; then
-	echo "No results returned."
-	exit 2
+if [[ "$sel_type" != "recent" ]]; then
+	if [[ $(jq -r '.[] | .id' "$temp_file") == "0" ]]; then
+		echo "No results returned."
+		exit 2
+	fi
 fi
 
 
@@ -106,34 +143,39 @@ fi
 # -m is for multi select
 
 
-
+# functino to change the categroy codes in json to category names.
 function json_pre(){
 	jq '
 	def catmap: {
 		"0": "All", "101": "Audio_Music", "102": "Audio_Audio_books", "103": "Audio_Sound_clips", "104": "Audio_FLAC", "199": "Audio_Other", "201": "Video_Movies", "202": "Video_Movies_DVDR", "203": "Video_Music_videos", "204": "Video_Movie_clips", "205": "Video_TV_shows", "206": "Video_Hadheld", "207": "Video_HD_Movies", "208": "Video_HD_TV_shows", "209": "Video_3D", "210": "Video_CAM_TS", "211": "Video_UHD_4k_ Movies", "212": "Video_UHD_4k_TV_shows", "299": "Video_Other", "301": "Application_Windows", "302": "Application_Mac", "303": "Application_UNIX", "304": "Application_Handheld", "305": "Application_IOS", "306": "Application_Android", "399": "Application_Other_OS", "401": "Games_PC", "402": "Games_Mac", "403": "Games_PSx", "404": "Games_XBOX360", "405": "Games_Wii", "406": "Games_Handheld", "407": "Games_IOS", "408": "Games_Androi", "499": "Games_Othe", "500": "Porn_Movies", "501": "Porn_Movies", "502": "Porn_DVDR", "503": "Porn_Pictures", "504": "Porn_Games", "505": "Porn_HD_Movies", "506": "Porn_Movie_clips", "507": "Porn_UHD_4k_Movies", "599": "Porn_Other", "601": "Other_E-books", "602": "Other_Comics", "603": "Other_Pictures", "604": "Other_Covers", "605": "Other_Physibles", "699": "Other_Other"
 	};
-map(.category = (catmap[.category] // .category)) | map(.size = (( (.size | tonumber)/1024/1024/1024) | tostring + " GB")) ' "$temp_file"
 
+if type == "array" then
+	map(.category = (catmap[.category | tostring] // .category)) | map(.size = (( (.size | tonumber)/1024/1024/1024) | tostring + " GB" // .size))
+else
+	.
+end ' "$temp_file"
 }
 
 
 temp_2=$(mktemp)
+# jq type "$temp_file"
 htime
 json_pre > "$temp_2"
+# jq type "$temp_2"
 
 
 
-
-IdnName=$( jq -r --color-output '.[] | "\(.id)\t\(.name)"' "$temp_2" | fzf --preview "id=\$(echo {} | cut -f 1); jq --color-output '.[] | select(.id == \"'\$id'\")' '$temp_2'")
+IdnName=$( jq -r --color-output '.[] | "\(.id)\t\(.name)"' "$temp_2" | fzf --preview "id=\$(echo {} | cut -f 1); jq --color-output '.[] | select((.id|tostring) == \"'\$id'\")' '$temp_2'")
 
 
 #extracts id from IdnName variable.
-id=$(echo $IdnName | cut -d " " -f 1)
+# id=$(echo $IdnName | cut -d " " -f 1)
 # gets the json object that has the matching selected id.
-selected_json=$(jq ".[] | select(.id ==  \"$id\")"  "$temp_2")
+# selected_json=$(jq ".[] | select(.id ==  \"$id\")"  "$temp_2")
 
 #anything can be now extracted from the selected_json variable.. like info_hash.
-info_hash=$(echo $selected_json | jq -r .info_hash)
+# info_hash=$(echo $selected_json | jq -r .info_hash)
 
 #starts transmission and checks 
 # pgrep -f transmission-daemon > /dev/null || (transmission-daemon && osascript -e 'display notification "starting to daemon" with title "transmission"')
