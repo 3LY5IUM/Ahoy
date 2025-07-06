@@ -125,6 +125,7 @@ function geturl(){
 
 # functino to change the categroy codes in json to category names.
 function json_pre(){
+	garbage=$(mktemp)
 	jq '
 	def catmap: {
 		"0": "All", "101": "Audio_Music", "102": "Audio_Audio_books", "103": "Audio_Sound_clips", "104": "Audio_FLAC", "199": "Audio_Other", "201": "Video_Movies", "202": "Video_Movies_DVDR", "203": "Video_Music_videos", "204": "Video_Movie_clips", "205": "Video_TV_shows", "206": "Video_Hadheld", "207": "Video_HD_Movies", "208": "Video_HD_TV_shows", "209": "Video_3D", "210": "Video_CAM_TS", "211": "Video_UHD_4k_ Movies", "212": "Video_UHD_4k_TV_shows", "299": "Video_Other", "301": "Application_Windows", "302": "Application_Mac", "303": "Application_UNIX", "304": "Application_Handheld", "305": "Application_IOS", "306": "Application_Android", "399": "Application_Other_OS", "401": "Games_PC", "402": "Games_Mac", "403": "Games_PSx", "404": "Games_XBOX360", "405": "Games_Wii", "406": "Games_Handheld", "407": "Games_IOS", "408": "Games_Androi", "499": "Games_Othe", "500": "Porn_Movies", "501": "Porn_Movies", "502": "Porn_DVDR", "503": "Porn_Pictures", "504": "Porn_Games", "505": "Porn_HD_Movies", "506": "Porn_Movie_clips", "507": "Porn_UHD_4k_Movies", "599": "Porn_Other", "601": "Other_E-books", "602": "Other_Comics", "603": "Other_Pictures", "604": "Other_Covers", "605": "Other_Physibles", "699": "Other_Other"
@@ -134,8 +135,54 @@ if type == "array" then
 	map(.category = (catmap[.category | tostring] // .category)) | map(.size = (( (.size | tonumber)/1024/1024/1024) | tostring + " GB" // .size))
 else
 	.
-end ' "$temp_file"
+end ' "$temp_file" > "$garbage"
+mv "$garbage" "$temp_file"
 }
+
+function checks(){
+# checks and exits with exit code 2 if no reult is returned.
+if [[ "$?" == "35" ]]; then
+	echo "connection reset [curl error]"
+	exit 35
+fi
+if [[ "$sel_type" != "recent" ]]; then
+	if [[ $(jq -r '.[] | .id' "$temp_file") == "0" ]]; then
+		echo "No results found for your query."
+		exit 2
+	fi
+elif [[ -s "$temp_file" ]]; then
+	echo "No response from the server."
+	exit 3
+fi
+}
+
+# function to sort stuff.. call it before converting date and size to human readable formats.
+function sorting(){
+	garbage=$(mktemp)
+	declare -a sort_opt=("relevance|default" "seeders" "date_newest" "date_oldest" "size_highest" "size_smallest")
+	opt=$(echo ${sort_opt[@]} | tr ' ' '\n'| fzf)
+	if [[ "$opt" == "date_newest" ]]; then
+		jq 'sort_by(.added) | reverse' "$temp_file" > "$garbage"
+		mv "$garbage" "$temp_file"
+	elif [[ "$opt" == "date_oldest" ]]; then
+		jq 'sort_by(.added)' "$temp_file" > "$garbage"
+		mv "$garbage" "$temp_file"
+	elif [[ "$opt" == "seeders" ]]; then
+		jq 'sort_by(.seeders| tonumber) | reverse' "$temp_file" > "$garbage"
+		mv "$garbage" "$temp_file"
+	elif [[ "$opt" == "size_highest" ]]; then
+		jq 'sort_by(.size | tonumber) | reverse' "$temp_file" > "$garbage"
+		mv "$garbage" "$temp_file"
+	elif [[ "$opt" == "size_smallest" ]]; then
+		jq 'sort_by(.size | tonumber)' "$temp_file" > "$garbage"
+		mv "$garbage" "$temp_file"
+	fi
+
+}
+
+
+
+
 
 
 if [[ $(reachable) -eq 1 ]]; then
@@ -163,27 +210,14 @@ geturl
 temp_file=$(mktemp)
 curl -s "${Base_URL}.json" > "$temp_file"
 
-
-# checks and exits with exit code 2 if no reult is returned.
-# if [[ "$sel_type" != "recent" ]]; then
-	# if [[ $(jq -r '.[] | .id' "$temp_file") == "0" ]]; then
-		# echo "No results found for your query."
-		# exit 2
-	# fi
-# elif [[ -s "$temp_file" ]]; then
-	# echo "No response from the server."
-	# exit 3
-# fi
+# performs checks like if the site if there is no response or if returned around output.
+# checks
 
 
-
-
-
-
-temp=$(mktemp)
+# call the sorting function before modifing time or other stuff
+# sorting
 htime
-json_pre > "$temp"
-mv "$temp" "$temp_file"
+json_pre 
 
 
 page=0
@@ -203,11 +237,14 @@ function load_more(){
 if [[ "$sel_type" == "recent" ]]; then
 	while :;do
 		result=$(jq -r --color-output '.[] | "\(.id)\t\(.name)"' "$temp_file")
-		result="[Load more]"$'\n'"$result"
+		result="Load more"$'\n'"Sort"$'\n'"$result"
 
-		IdnName=$( echo "$result" | fzf --header "select [Load more] to load more results" --preview "id=\$(echo {} | cut -f 1); jq --color-output '.[] | select((.id|tostring) == \"'\$id'\")' '$temp_file'")
-		if [[ "$IdnName" == "[Load more]" ]]; then
+		IdnName=$( echo "$result" | fzf --header "Options: [Load More] or [Sort]" --preview "id=\$(echo {} | cut -f 1); jq --color-output '.[] | select((.id|tostring) == \"'\$id'\")' '$temp_file'")
+		if [[ "$IdnName" == "Load more" ]]; then
 			load_more 
+			continue
+		elif [[ "$IdnName" == "Sort" ]]; then
+			sorting
 			continue
 		else
 			break
@@ -215,8 +252,17 @@ if [[ "$sel_type" == "recent" ]]; then
 	done
 
 else
-	result=$(jq -r --color-output '.[] | "\(.id)\t\(.name)"' "$temp_file")
-	IdnName=$( echo "$result" | fzf --preview "id=\$(echo {} | cut -f 1); jq --color-output '.[] | select((.id|tostring) == \"'\$id'\")' '$temp_file'")
+
+	while :; do
+		result=$(jq -r --color-output '.[] | "\(.id)\t\(.name)"' "$temp_file")
+		IdnName=$( echo "$result"$'\n'"Sort" | fzf --preview "id=\$(echo {} | cut -f 1); jq --color-output '.[] | select((.id|tostring) == \"'\$id'\")' '$temp_file'")
+		if [[ "$IdnName" == "Sort" ]]; then
+			sorting
+		else
+			break
+		fi
+		
+	done
 
 fi
 
@@ -224,16 +270,19 @@ fi
 
 
 #extracts id from IdnName variable.
-# id=$(echo $IdnName | cut -d " " -f 1)
+id=$(echo $IdnName | cut -d " " -f 1)
 # gets the json object that has the matching selected id.
-# selected_json=$(jq ".[] | select(.id ==  \"$id\")"  "$temp_file")
+selected_json_object=$(jq ".[] | select(.id ==  \"$id\")"  "$temp_file")
 
-#anything can be now extracted from the selected_json variable.. like info_hash.
-# info_hash=$(echo $selected_json | jq -r .info_hash)
+echo $selected_json
+# anything can be now extracted from the selected_json_object variable.. like info_hash.
+# NOTE: that this is a object and not an array.
+
+info_hash=$(echo $selected_json_object | jq -r ".info_hash")
 
 #starts transmission and checks 
 # pgrep -f transmission-daemon > /dev/null || (transmission-daemon && osascript -e 'display notification "starting to daemon" with title "transmission"')
 # adds torrent
-#transmission-remote -w ~/Desktop/piratebay/ -ep -a "magnet:?xt=urn:btih:$info_hash" && osascript -e 'display notification "Added to Transmission" with title "Downloading" subtitle "$name"'
+# transmission-remote -w ~/Downloads/ -ep -a "magnet:?xt=urn:btih:$info_hash" && osascript -e 'display notification "Added to Transmission" with title "Downloading" subtitle "$name"'
 
 
