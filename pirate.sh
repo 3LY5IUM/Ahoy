@@ -1,8 +1,67 @@
 #! /bin/bash
 
 MAX_TRIES=4
+DOWNLOAD_DIR="/Users/elsyium/Downloads/"
 
 # function to check if the site is reachable.
+
+
+function parse_arg(){
+# in the function all arg are those pssed to the function and not the main script.
+
+	while [[ $# -gt 0 ]]; do
+		case "$1" in
+			"--help" | "-h" )
+				get_help
+				exit 0
+				;;
+			"-v"|"--version"|"--about")
+				show_version
+				exit 0
+				;;
+			"-d"|"--download-dir")
+				if [[ "$2" -eq "-*" ]]; then
+					echo " --download-dir requirs an search query"
+					exit 8
+				fi
+
+				DOWNLOAD_DIR="$2"
+				shift 2
+				;;
+			"-t" | "--max-tries")
+				MAX_TRIES="$2"
+				shift 2
+				;;
+			"--search-type" | "-s")
+				sel_type="$2"
+				shift 2
+				;;
+			"--category" | "-c")
+				if [[ -z "$code" ]] && [[ "$2" -ne "-*" ]] && [[ "$2" =~ [0-9]+ ]] ; then
+					code="$2"
+					shift 2
+				else
+					echo "option --category requirs a code number, if you don't know the codes please use the interactive fzf menu by skipping this option"
+					exit 9
+				fi
+				;;
+			-* | --*)
+				echo "Unknown option"
+				exit 7
+				;;
+			*)
+				if [[ -z "$query" ]]; then
+					query="$1"
+					echo "searching for $query"
+				fi
+				shift
+				;;
+		esac
+	done
+
+
+}
+
 
 function reachable(){
 	if ping -q -o thepiratebaye.org > /dev/null 2>&1; then
@@ -22,7 +81,8 @@ function htime(){
 
 	tmpfile=$(mktemp)
 
-	i=0 jq -c '.[]' "$temp_file" | while read -r obj; do
+	i=0 
+	jq -c '.[]' "$temp_file" | while read -r obj; do
 	new_date="${new_dates[$i]}"
 	echo "$obj" | jq --arg date "$new_date" '.added = $date'
 	((i++))
@@ -30,79 +90,108 @@ done | jq -s '.' > "$tmpfile" && mv "$tmpfile" "$temp_file"
 
 }
 
-# function that displays the different searchtype
-function menu(){
+function contains_element(){
 
-	declare -a searchtype=("search" "top100" "recent")
-
-	echo ${searchtype[@]} | tr ' ' '\n' |  fzf
+	local needle=$1
+	shift
+	local element
+	for element in "$@"; do
+		if [[ "$element" == "$needle" ]]; then
+			return 0  # found
+		fi
+	done
+	return 1
 }
 
-# fzf function to select the catogary and return the catogary code.
+
+# function that displays the different searchtype
+function menu(){
+	declare -a searchtype=("search" "top100" "recent")
+
+	if [[ -n "$sel_type" ]]; then
+		if contains_element "$sel_type" "${searchtype[@]}"; then
+			echo "$sel_type"
+			return 0
+		else
+			echo "chose from the following options for search type: ${searchtype[@]}"
+		fi
+	fi
+	echo ${searchtype[@]} | tr ' ' '\n' |  fzf
+		}
+
+# fzf function to select the category and return the category code.
 function cat_menu(){
-	declare -A cats=(
-		["All"]="0"
-		["Audio"]="100"
-		["Audio_Music"]="101"
-		["Audio_Audio_books"]="102"
-		["Audio_Sound_clips"]="103"
-		["Audio_FLAC"]="104"
-		["Audio_Other"]="199"
-		["Video"]="200"
-		["Video_Movies"]="201"
-		["Video_Movies_DVDR"]="202"
-		["Video_Music_videos"]="203"
-		["Video_Movie_clips"]="204"
-		["Video_TV_shows"]="205"
-		["Video_Hadheld"]="206"
-		["Video_HD_Movies"]="207"
-		["Video_HD_TV_shows"]="208"
-		["Video_3D"]="209"
-		["Video_CAM_TS"]="210"
-		["Video_UHD_4k_Movies"]="211"
-		["Video_UHD_4k_TV_shows"]="212"
-		["Video_Other"]="299"
-		["Application"]="300"
-		["Application_Windows"]="301"
-		["Application_Mac"]="302"
-		["Application_UNIX"]="303"
-		["Application_Handheld"]="304"
-		["Application_IOS"]="305"
-		["Application_Android"]="306"
-		["Application_Other_OS"]="399"
-		["Games"]="400"
-		["Games_PC"]="401"
-		["Games_Mac"]="402"
-		["Games_PSx"]="403"
-		["Games_XBOX360"]="404"
-		["Games_Wii"]="405"
-		["Games_Handheld"]="406"
-		["Games_IOS"]="407"
-		["Games_Android"]="408"
-		["Games_Other"]="499"
-		["Porn"]="500"
-		["Porn_Movies"]="501"
-		["Porn_DVDR"]="502"
-		["Porn_Pictures"]="503"
-		["Porn_Games"]="504"
-		["Porn_HD_Movies"]="505"
-		["Porn_Movie_clips"]="506"
-		["Porn_UHD_4k_Movies"]="507"
-		["Porn_Other"]="599"
-		["Other"]="600"
-		["Other_E-books"]="601"
-		["Other_Comics"]="602"
-		["Other_Pictures"]="603"
-		["Other_Covers"]="604"
-		["Other_Physibles"]="605"
-		["Other_Other"]="699"
-	)
-	selected_option=$(echo ${!cats[@]} | tr ' ' '\n'| sort  | fzf)
-	selected_option=${selected_option:-"All"}
+	if [[ -z "$code" ]]; then
+		declare -A cats=(
+			["All"]="0"
+			["Audio"]="100"
+			["Audio_Music"]="101"
+			["Audio_Audio_books"]="102"
+			["Audio_Sound_clips"]="103"
+			["Audio_FLAC"]="104"
+			["Audio_Other"]="199"
+			["Video"]="200"
+			["Video_Movies"]="201"
+			["Video_Movies_DVDR"]="202"
+			["Video_Music_videos"]="203"
+			["Video_Movie_clips"]="204"
+			["Video_TV_shows"]="205"
+			["Video_Hadheld"]="206"
+			["Video_HD_Movies"]="207"
+			["Video_HD_TV_shows"]="208"
+			["Video_3D"]="209"
+			["Video_CAM_TS"]="210"
+			["Video_UHD_4k_Movies"]="211"
+			["Video_UHD_4k_TV_shows"]="212"
+			["Video_Other"]="299"
+			["Application"]="300"
+			["Application_Windows"]="301"
+			["Application_Mac"]="302"
+			["Application_UNIX"]="303"
+			["Application_Handheld"]="304"
+			["Application_IOS"]="305"
+			["Application_Android"]="306"
+			["Application_Other_OS"]="399"
+			["Games"]="400"
+			["Games_PC"]="401"
+			["Games_Mac"]="402"
+			["Games_PSx"]="403"
+			["Games_XBOX360"]="404"
+			["Games_Wii"]="405"
+			["Games_Handheld"]="406"
+			["Games_IOS"]="407"
+			["Games_Android"]="408"
+			["Games_Other"]="499"
+			["Porn"]="500"
+			["Porn_Movies"]="501"
+			["Porn_DVDR"]="502"
+			["Porn_Pictures"]="503"
+			["Porn_Games"]="504"
+			["Porn_HD_Movies"]="505"
+			["Porn_Movie_clips"]="506"
+			["Porn_UHD_4k_Movies"]="507"
+			["Porn_Other"]="599"
+			["Other"]="600"
+			["Other_E-books"]="601"
+			["Other_Comics"]="602"
+			["Other_Pictures"]="603"
+			["Other_Covers"]="604"
+			["Other_Physibles"]="605"
+			["Other_Other"]="699"
+		)
+		selected_option=$(echo ${!cats[@]} | tr ' ' '\n'| sort  | fzf)
+		selected_option=${selected_option:-"All"}
 
 
-	code=${cats["$selected_option"]}
-	echo $code
+		code=${cats["$selected_option"]}
+		echo $code
+	else
+
+
+		echo "using the provided category $code" >&2
+		echo $code
+	fi
+
 
 }
 
@@ -126,7 +215,7 @@ function geturl(){
 }
 
 
-function fetch_json() {
+function fetch_results() {
 	attempt=0
 	while [[ "$attempt" -lt "$MAX_TRIES" ]]; do
 		curl -s "${Base_URL}.json" > "$temp_file"
@@ -216,6 +305,74 @@ function load_more(){
 
 }
 
+function get_help(){
+echo """ 
+USAGE: $0 [OPTIONS]
+
+OPTIONS:
+-h, --help          Show this sassy help message (you found it!)
+-v, --version       Print version and swagger level
+-d, --download-dir  Change download directory (default: ~/Downloads/)
+-t, --tries         Max connection attempts (default: 4)
+-c, --category      Skip category selection menu
+-s, --search-type   Direct search mode (skip the fancy menus)
+
+SEARCH MODES:
+search              Hunt for specific torrents (interactive)
+top100              Today's most popular digital contraband
+recent              Fresh off the digital printing press
+
+CATEGORIES:
+Use category codes or let the fancy fzf menu handle it:
+0=All, 100=Audio, 200=Video, 300=Applications, 400=Games
+500=Adult, 600=Other (because life is complicated) 
+"""
+}
+
+function show_version(){
+
+	echo """
+┌─────────────────────────────────────────────────────────────────┐
+│             		Pirate-Search				  │
+│                                                                 │
+│    Because finding torrents shouldn't be harder than sailing    │
+│    the seven seas... unless the wind's against you.             │
+│     ~3LY5IUM							  │      								  
+└─────────────────────────────────────────────────────────────────┘
+
+LEGAL DISCLAIMER:
+This script is for educational purposes only. The developers are not
+responsible for your questionable life choices, angry letters from
+copyright holders, or explaining to your ISP why your bandwidth
+usage looks like a small country's internet consumption.
+
+Remember: With great power comes great responsibility... and
+occasionally, strongly worded emails from legal departments.
+
+BUGS:
+Probably. Report them if you dare: https://github.com/yourrepo/issues
+Or don't. We'll probably ignore them anyway. ¯\_(ツ)_/¯
+
+EXIT CODES:
+0    Success (you should have started downloading ur stuff..)
+1    General failure (script had trust issues)
+2    No results found (the void stared back)
+3    Network unreachable (check your internet, genius)
+5    Invalid selection (read the manual next time)
+6    Connection timeout (patience is a virtue)
+35   Curl error (blame the network gods)
+"""
+
+
+}
+	
+
+
+
+# TODO
+# function trap_stuff(){
+# 	exit
+# }
 
 
 
@@ -223,6 +380,8 @@ if [[ $(reachable) -eq 1 ]]; then
 	echo "Site not reachable"
 	exit 3
 fi
+
+parse_arg "$@"
 
 sel_type=$(menu)
 
@@ -233,17 +392,19 @@ fi
 
 # aksing the user for the search query.
 if [[ "$sel_type" == "search" ]]; then
-	read -p "search on piratebay: "  query
+	if [[ -z "$query" ]]; then
+		read -p "search on piratebay: "  query
+	fi
 	query=$(jq -rn --arg x "$query" '$x|@uri')
 fi
 
 # calling the function to set Base_URL.
 geturl
 
-# storing the result in a tem.json result file.
+# storing the result in a temp result file.
 temp_file=$(mktemp)
 # curl -s "${Base_URL}.json" > "$temp_file"
-fetch_json 
+fetch_results 
 
 # performs checks like if the site if there is no response or if returned around output.
 # checks
@@ -306,6 +467,5 @@ info_hash=$(echo $selected_json_object | jq -r ".info_hash")
 #starts transmission and checks 
 # pgrep -f transmission-daemon > /dev/null || (transmission-daemon && osascript -e 'display notification "starting to daemon" with title "transmission"')
 # adds torrent
-# transmission-remote -w ~/Downloads/ -ep -a "magnet:?xt=urn:btih:$info_hash" && osascript -e 'display notification "Added to Transmission" with title "Downloading" subtitle "$name"'
-
+# transmission-remote -w "$DOWNLOAD_DIR" -ep -a "magnet:?xt=urn:btih:$info_hash" && osascript -e 'display notification "Added to Transmission" with title "Downloading" subtitle "$name"'
 
