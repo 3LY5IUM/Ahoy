@@ -1,5 +1,6 @@
 #! /bin/bash
 
+MAX_TRIES=4
 
 # function to check if the site is reachable.
 
@@ -121,7 +122,29 @@ function geturl(){
 		echo "invalid selection type"
 		exit 5
 	fi
+
 }
+
+
+function fetch_json() {
+	attempt=0
+	while [[ "$attempt" -lt "$MAX_TRIES" ]]; do
+		curl -s "${Base_URL}.json" > "$temp_file"
+		if [[ "$?" -eq "0" ]]; then
+			break;
+		fi
+
+		echo "connection reset.. Attempt: $attempt"
+		attempt=$((attempt + 1))
+		sleep 0.5
+
+	done
+
+	if [[ "$attempt" -eq "$MAX_TRIES" ]]; then
+		exit 6
+	fi
+}
+
 
 # functino to change the categroy codes in json to category names.
 function json_pre(){
@@ -140,20 +163,20 @@ mv "$garbage" "$temp_file"
 }
 
 function checks(){
-# checks and exits with exit code 2 if no reult is returned.
-if [[ "$?" == "35" ]]; then
-	echo "connection reset [curl error]"
-	exit 35
-fi
-if [[ "$sel_type" != "recent" ]]; then
-	if [[ $(jq -r '.[] | .id' "$temp_file") == "0" ]]; then
-		echo "No results found for your query."
-		exit 2
+	# checks and exits with exit code 2 if no reult is returned.
+	if [[ "$?" == "35" ]]; then
+		echo "connection reset [curl error]"
+		exit 35
 	fi
-elif [[ -s "$temp_file" ]]; then
-	echo "No response from the server."
-	exit 3
-fi
+	if [[ "$sel_type" != "recent" ]]; then
+		if [[ $(jq -r '.[] | .id' "$temp_file") == "0" ]]; then
+			echo "No results found for your query."
+			exit 2
+		fi
+	elif [[ -s "$temp_file" ]]; then
+		echo "No response from the server."
+		exit 3
+	fi
 }
 
 # function to sort stuff.. call it before converting date and size to human readable formats.
@@ -219,7 +242,8 @@ geturl
 
 # storing the result in a tem.json result file.
 temp_file=$(mktemp)
-curl -s "${Base_URL}.json" > "$temp_file"
+# curl -s "${Base_URL}.json" > "$temp_file"
+fetch_json 
 
 # performs checks like if the site if there is no response or if returned around output.
 # checks
@@ -261,7 +285,7 @@ else
 		else
 			break
 		fi
-		
+
 	done
 
 fi
@@ -280,8 +304,8 @@ selected_json_object=$(jq ".[] | select(.id ==  \"$id\")"  "$temp_file")
 info_hash=$(echo $selected_json_object | jq -r ".info_hash")
 
 #starts transmission and checks 
-pgrep -f transmission-daemon > /dev/null || (transmission-daemon && osascript -e 'display notification "starting to daemon" with title "transmission"')
+# pgrep -f transmission-daemon > /dev/null || (transmission-daemon && osascript -e 'display notification "starting to daemon" with title "transmission"')
 # adds torrent
-transmission-remote -w ~/Downloads/ -ep -a "magnet:?xt=urn:btih:$info_hash" && osascript -e 'display notification "Added to Transmission" with title "Downloading" subtitle "$name"'
+# transmission-remote -w ~/Downloads/ -ep -a "magnet:?xt=urn:btih:$info_hash" && osascript -e 'display notification "Added to Transmission" with title "Downloading" subtitle "$name"'
 
 
