@@ -20,7 +20,7 @@ function parse_arg(){
 				exit 0
 				;;
 			"-d"|"--download-dir")
-				if [[ "$2" -eq "-*" ]]; then
+				if [[ "$2" == "-*" ]]; then
 					echo " --download-dir requirs an search query"
 					exit 8
 				fi
@@ -37,7 +37,7 @@ function parse_arg(){
 				shift 2
 				;;
 			"--category" | "-c")
-				if [[ -z "$code" ]] && [[ "$2" -ne "-*" ]] && [[ "$2" =~ [0-9]+ ]] ; then
+				if [[ -z "$code" ]] && [[ "$2" != "-*" ]] && [[ "$2" =~ [0-9]+ ]] ; then
 					code="$2"
 					shift 2
 				else
@@ -45,7 +45,7 @@ function parse_arg(){
 					exit 9
 				fi
 				;;
-			-* | --*)
+			-*)
 				echo "Unknown option"
 				exit 7
 				;;
@@ -116,7 +116,7 @@ function menu(){
 			echo "chose from the following options for search type: ${searchtype[@]}"
 		fi
 	fi
-	echo ${searchtype[@]} | tr ' ' '\n' |  fzf
+	echo "${searchtype[@]}" | tr ' ' '\n' |  fzf
 		}
 
 # fzf function to select the category and return the category code.
@@ -179,7 +179,7 @@ function cat_menu(){
 			["Other_Physibles"]="605"
 			["Other_Other"]="699"
 		)
-		selected_option=$(echo ${!cats[@]} | tr ' ' '\n'| sort  | fzf)
+		selected_option=$(echo "${!cats[@]}" | tr ' ' '\n'| sort  | fzf)
 		selected_option=${selected_option:-"All"}
 
 
@@ -218,8 +218,7 @@ function geturl(){
 function fetch_results() {
 	attempt=0
 	while [[ "$attempt" -lt "$MAX_TRIES" ]]; do
-		curl -s "${Base_URL}.json" > "$temp_file"
-		if [[ "$?" -eq "0" ]]; then
+		if curl -s "${Base_URL}.json" > "$temp_file" ; then
 			break;
 		fi
 
@@ -232,6 +231,15 @@ function fetch_results() {
 	if [[ "$attempt" -eq "$MAX_TRIES" ]]; then
 		exit 6
 	fi
+
+	no_results_returned=$(jq '.[] | select(.id == "0")' "$temp_file" )
+
+	if [[ -n "$no_results_returned" ]]; then
+		echo "no results retured for the query \"$query\" " >&2
+		exit 9
+	fi
+
+	
 }
 
 
@@ -272,7 +280,7 @@ function checks(){
 function sorting(){
 	garbage=$(mktemp)
 	declare -a sort_opt=("relevance|default" "seeders" "date_newest" "date_oldest" "size_highest" "size_smallest")
-	opt=$(echo ${sort_opt[@]} | tr ' ' '\n'| fzf)
+	opt=$(echo "${sort_opt[@]}" | tr ' ' '\n'| fzf)
 	if [[ "$opt" == "date_newest" ]]; then
 		jq 'sort_by(.added) | reverse' "$temp_file" > "$garbage"
 		mv "$garbage" "$temp_file"
@@ -326,6 +334,7 @@ CATEGORIES:
 Use category codes or let the fancy fzf menu handle it:
 0=All, 100=Audio, 200=Video, 300=Applications, 400=Games
 500=Adult, 600=Other (because life is complicated) 
+
 """
 }
 
@@ -393,7 +402,7 @@ fi
 # aksing the user for the search query.
 if [[ "$sel_type" == "search" ]]; then
 	if [[ -z "$query" ]]; then
-		read -p "search on piratebay: "  query
+		read -rp "search on piratebay: "  query
 	fi
 	query=$(jq -rn --arg x "$query" '$x|@uri')
 fi
@@ -455,17 +464,20 @@ fi
 
 
 #extracts id from IdnName variable.
-id=$(echo $IdnName | cut -d " " -f 1)
+id=$(echo "$IdnName" | cut -d " " -f 1)
+name=$(echo "$IdnName" | awk '{print $2}')
 # gets the json object that has the matching selected id.
 selected_json_object=$(jq ".[] | select(.id ==  \"$id\")"  "$temp_file")
 
 # anything can be now extracted from the selected_json_object variable.. like info_hash.
 # NOTE: that this is a object and not an array.
 
-info_hash=$(echo $selected_json_object | jq -r ".info_hash")
+info_hash=$(echo "$selected_json_object" | jq -r ".info_hash")
+echo "$name"
 
 #starts transmission and checks 
 # pgrep -f transmission-daemon > /dev/null || (transmission-daemon && osascript -e 'display notification "starting to daemon" with title "transmission"')
 # adds torrent
-# transmission-remote -w "$DOWNLOAD_DIR" -ep -a "magnet:?xt=urn:btih:$info_hash" && osascript -e 'display notification "Added to Transmission" with title "Downloading" subtitle "$name"'
+# transmission-remote -w "$DOWNLOAD_DIR" -ep -a "magnet:?xt=urn:btih:$info_hash" && 
+osascript -e "display notification \"$name\" with title \"Downloading\" subtitle \"Added to Transmission\""
 
