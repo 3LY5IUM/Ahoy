@@ -1,13 +1,15 @@
 #! /bin/bash
 
-MAX_TRIES=4
+MAX_TRIES=6
 DOWNLOAD_DIR="/Users/elsyium/Downloads/"
 
-# function to check if the site is reachable.
+set -euo pipefail
+# this is the set command that will make sure the script exits on fail (-e) treats unset variables as error (-u) and exts a pipline if any command in the pipeline fails(-o pipfail).
+
 
 
 function parse_arg(){
-# in the function all arg are those pssed to the function and not the main script.
+	# in the function all arg are those pssed to the function and not the main script.
 
 	while [[ $# -gt 0 ]]; do
 		case "$1" in
@@ -18,6 +20,10 @@ function parse_arg(){
 			"-v"|"--version"|"--about")
 				show_version
 				exit 0
+				;;
+			"-D"|"--dry-run")
+				DRY_RUN=1
+				shift
 				;;
 			"-d"|"--download-dir")
 				if [[ "$2" == "-*" ]]; then
@@ -37,7 +43,7 @@ function parse_arg(){
 				shift 2
 				;;
 			"--category" | "-c")
-				if [[ -z "$code" ]] && [[ "$2" != "-*" ]] && [[ "$2" =~ [0-9]+ ]] ; then
+				if [[ -z "${code:-}" ]] && [[ "$2" != "-*" ]] && [[ "$2" =~ [0-9]+ ]] ; then
 					code="$2"
 					shift 2
 				else
@@ -50,7 +56,7 @@ function parse_arg(){
 				exit 7
 				;;
 			*)
-				if [[ -z "$query" ]]; then
+				if [[ -z "${query:-}" ]]; then
 					query="$1"
 					echo "searching for $query"
 				fi
@@ -63,6 +69,7 @@ function parse_arg(){
 }
 
 
+# function to check if the site is reachable.
 function reachable(){
 	if ping -q -o thepiratebaye.org > /dev/null 2>&1; then
 		echo 0
@@ -108,7 +115,7 @@ function contains_element(){
 function menu(){
 	declare -a searchtype=("search" "top100" "recent")
 
-	if [[ -n "$sel_type" ]]; then
+	if [[ -n "${sel_type:-}" ]]; then
 		if contains_element "$sel_type" "${searchtype[@]}"; then
 			echo "$sel_type"
 			return 0
@@ -117,11 +124,11 @@ function menu(){
 		fi
 	fi
 	echo "${searchtype[@]}" | tr ' ' '\n' |  fzf
-		}
+}
 
 # fzf function to select the category and return the category code.
 function cat_menu(){
-	if [[ -z "$code" ]]; then
+	if [[ -z "${code:-}" ]]; then
 		declare -A cats=(
 			["All"]="0"
 			["Audio"]="100"
@@ -184,12 +191,12 @@ function cat_menu(){
 
 
 		code=${cats["$selected_option"]}
-		echo $code
+		echo "$code"
 	else
 
 
-		echo "using the provided category $code" >&2
-		echo $code
+		echo "using the provided category \"$code\" " >&2
+		echo "$code"
 	fi
 
 
@@ -234,12 +241,12 @@ function fetch_results() {
 
 	no_results_returned=$(jq '.[] | select(.id == "0")' "$temp_file" )
 
-	if [[ -n "$no_results_returned" ]]; then
+	if [[ -n "${no_results_returned:-}" ]]; then
 		echo "no results retured for the query \"$query\" " >&2
 		exit 9
 	fi
 
-	
+
 }
 
 
@@ -314,75 +321,75 @@ function load_more(){
 }
 
 function get_help(){
-echo """ 
-USAGE: $0 [OPTIONS]
+	echo """ 
+	USAGE: $0 [OPTIONS]
 
-OPTIONS:
--h, --help          Show this sassy help message (you found it!)
--v, --version       Print version and swagger level
--d, --download-dir  Change download directory (default: ~/Downloads/)
--t, --tries         Max connection attempts (default: 4)
--c, --category      Skip category selection menu
--s, --search-type   Direct search mode (skip the fancy menus)
+	OPTIONS:
+	-h, --help          Show this sassy help message (you found it!)
+	-v, --version       Print version and swagger level
+	-d, --download-dir  Change download directory (default: ~/Downloads/)
+	-t, --tries         Max connection attempts (default: 6)
+	-c, --category      Skip category selection menu
+	-s, --search-type   Direct search mode (skip the fancy menus)
+	-D, --dry-run	    Doesn't actually downloads the torrents.
 
-SEARCH MODES:
-search              Hunt for specific torrents (interactive)
-top100              Today's most popular digital contraband
-recent              Fresh off the digital printing press
+	SEARCH MODES:
+	search              Hunt for specific torrents (interactive)
+	top100              Today's most popular digital contraband
+	recent              Fresh off the digital printing press
 
-CATEGORIES:
-Use category codes or let the fancy fzf menu handle it:
-0=All, 100=Audio, 200=Video, 300=Applications, 400=Games
-500=Adult, 600=Other (because life is complicated) 
+	CATEGORIES:
+	Use category codes or let the fancy fzf menu handle it:
+	0=All, 100=Audio, 200=Video, 300=Applications, 400=Games
+	500=Adult, 600=Other (because life is complicated) 
 
-"""
+	"""
 }
 
 function show_version(){
 
 	echo """
-┌─────────────────────────────────────────────────────────────────┐
-│             		Pirate-Search				  │
-│                                                                 │
-│    Because finding torrents shouldn't be harder than sailing    │
-│    the seven seas... unless the wind's against you.             │
-│     ~3LY5IUM							  │      								  
-└─────────────────────────────────────────────────────────────────┘
+	┌─────────────────────────────────────────────────────────────────┐
+	│             		Pirate-Search				  │
+	│                                                                 │
+	│    Because finding torrents shouldn't be harder than sailing    │
+	│    the seven seas... unless the wind's against you.             │
+	│     ~3LY5IUM							  │      								  
+	└─────────────────────────────────────────────────────────────────┘
 
-LEGAL DISCLAIMER:
-This script is for educational purposes only. The developers are not
-responsible for your questionable life choices, angry letters from
-copyright holders, or explaining to your ISP why your bandwidth
-usage looks like a small country's internet consumption.
+	LEGAL DISCLAIMER:
+	This script is for educational purposes only. The developers are not
+	responsible for your questionable life choices, angry letters from
+	copyright holders, or explaining to your ISP why your bandwidth
+	usage looks like a small country's internet consumption.
 
-Remember: With great power comes great responsibility... and
-occasionally, strongly worded emails from legal departments.
+	Remember: With great power comes great responsibility... and
+	occasionally, strongly worded emails from legal departments.
 
-BUGS:
-Probably. Report them if you dare: https://github.com/yourrepo/issues
-Or don't. We'll probably ignore them anyway. ¯\_(ツ)_/¯
+	BUGS:
+	Probably. Report them if you dare: https://github.com/yourrepo/issues
+	Or don't. We'll probably ignore them anyway. ¯\_(ツ)_/¯
 
-EXIT CODES:
-0    Success (you should have started downloading ur stuff..)
-1    General failure (script had trust issues)
-2    No results found (the void stared back)
-3    Network unreachable (check your internet, genius)
-5    Invalid selection (read the manual next time)
-6    Connection timeout (patience is a virtue)
-35   Curl error (blame the network gods)
-"""
+	EXIT CODES:
+	0    Success (you should have started downloading ur stuff..)
+	1    General failure (script had trust issues)
+	2    No results found (the void stared back)
+	3    Network unreachable (check your internet, genius)
+	5    Invalid selection (read the manual next time)
+	6    Connection timeout (patience is a virtue)
+	35   Curl error (blame the network gods)
+	"""
 
 
 }
-	
+
+function exiting(){
+	echo "Interrupted—exiting."
+	exit 1
+}
 
 
-
-# TODO
-# function trap_stuff(){
-# 	exit
-# }
-
+trap 'exiting' INT
 
 
 if [[ $(reachable) -eq 1 ]]; then
@@ -401,7 +408,7 @@ fi
 
 # aksing the user for the search query.
 if [[ "$sel_type" == "search" ]]; then
-	if [[ -z "$query" ]]; then
+	if [[ -z "${query:-}" ]]; then
 		read -rp "search on piratebay: "  query
 	fi
 	query=$(jq -rn --arg x "$query" '$x|@uri')
@@ -475,9 +482,10 @@ selected_json_object=$(jq ".[] | select(.id ==  \"$id\")"  "$temp_file")
 info_hash=$(echo "$selected_json_object" | jq -r ".info_hash")
 echo "$name"
 
-#starts transmission and checks 
-# pgrep -f transmission-daemon > /dev/null || (transmission-daemon && osascript -e 'display notification "starting to daemon" with title "transmission"')
-# adds torrent
-# transmission-remote -w "$DOWNLOAD_DIR" -ep -a "magnet:?xt=urn:btih:$info_hash" && 
+# starts transmission and checks 
+# line 2 adds the torrent
+if [[ "DRY_RUN" -ne 1 ]]; then
+	pgrep -f transmission-daemon > /dev/null || (transmission-daemon && osascript -e 'display notification "starting to daemon" with title "transmission"')
+	# transmission-remote -w "$DOWNLOAD_DIR" -ep -a "magnet:?xt=urn:btih:$info_hash" && 
+fi 
 osascript -e "display notification \"$name\" with title \"Downloading\" subtitle \"Added to Transmission\""
-
