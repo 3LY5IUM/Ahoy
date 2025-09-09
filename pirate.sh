@@ -1,7 +1,7 @@
 #! /bin/bash
 
 MAX_TRIES=6
-DOWNLOAD_DIR="/Users/elsyium/Downloads/"
+DOWNLOAD_DIR="/Users/elysium/Downloads/"
 
 set -euo pipefail
 # this is the set command that will make sure the script exits on fail (-e) treats unset variables as error (-u) and exts a pipline if any command in the pipeline fails(-o pipfail).
@@ -389,7 +389,7 @@ function exiting(){
 }
 
 
-trap 'exiting' INT
+trap ' exiting' INT
 
 
 if [[ $(reachable) -eq 1 ]]; then
@@ -471,21 +471,19 @@ fi
 
 
 #extracts id from IdnName variable.
-id=$(echo "$IdnName" | cut -d " " -f 1)
-name=$(echo "$IdnName" | awk '{print $2}')
+id=$(echo "$IdnName" | cut -d $'\t' -f 1)
+name=$(echo "$IdnName" |cut -d $'\t' -f 2- | awk '{$1=$1; print}')
 # gets the json object that has the matching selected id.
 selected_json_object=$(jq ".[] | select(.id ==  \"$id\")"  "$temp_file")
-
 # anything can be now extracted from the selected_json_object variable.. like info_hash.
 # NOTE: that this is a object and not an array.
-
-info_hash=$(echo "$selected_json_object" | jq -r ".info_hash")
-echo "$name"
+info_hash=$(echo "$selected_json_object"| jq -r ".info_hash")
+# echo "$name"
+# echo "$info_hash"
 
 # starts transmission and checks 
 # line 2 adds the torrent
-if [[ "DRY_RUN" -ne 1 ]]; then
+if [[ "${DRY_RUN:-0}" -ne 1 ]]; then
 	pgrep -f transmission-daemon > /dev/null || (transmission-daemon && osascript -e 'display notification "starting to daemon" with title "transmission"')
-	# transmission-remote -w "$DOWNLOAD_DIR" -ep -a "magnet:?xt=urn:btih:$info_hash" && 
+	transmission-remote -w "$DOWNLOAD_DIR" -ep -a "magnet:?xt=urn:btih:$info_hash" && osascript -e "display notification \"$name\" with title \"Downloading\" subtitle \"Added to Transmission\""
 fi 
-osascript -e "display notification \"$name\" with title \"Downloading\" subtitle \"Added to Transmission\""
