@@ -1,7 +1,7 @@
 #!/bin/bash
 
 # ==============================================================================
-# PirateFZF
+# Ahoy
 # ==============================================================================
 # Description: Interactive terminal-based search tool for The Pirate Bay
 # Author: elysium
